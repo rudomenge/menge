@@ -13,7 +13,7 @@ Files done before are listed in tools/media.json with the checksum of the result
 second run (or a run after "zet live" copied the same files again) skips them and never
 compresses an image twice. A file that changed is done again.
 """
-import hashlib, json, pathlib, shutil, subprocess, tempfile
+import hashlib, json, pathlib, re, shutil, subprocess, tempfile
 from PIL import Image
 
 root = pathlib.Path(__file__).resolve().parent.parent
@@ -22,6 +22,40 @@ done = json.loads(mf.read_text()) if mf.exists() else {}
 sha = lambda p: hashlib.sha1(p.read_bytes()).hexdigest()[:16]
 LANE_H = 720          # tile height on the wall, in device pixels, with room to spare
 CASE_VIDEOS = {'tattoo-promo-2025', 'serrano-showreel-hd'}   # full screen in Cases
+CARD_SHORT = 1100     # Work/About cards: short side of a card video or its still, enough for a sharp card on retina and phones
+
+
+def card_media():
+    """Videos and their stills used on the Work and About cards (SK_CARDS / SK_ABOUT in index.html)."""
+    s = (root / 'index.html').read_text()
+    seg = ''.join(re.findall(r'const SK_(?:CARDS|ABOUT) = (\[.*?\]);\n', s))
+    return sorted(set(re.findall(r'vid/[\w.-]+\.(?:mp4|jpg)', seg)))
+
+
+def card(rel):
+    """Card video or still: at most CARD_SHORT px on the short side, done once (key 'card:' in media.json)."""
+    p = root / rel
+    key = 'card:' + rel
+    if not p.exists() or done.get(key) == sha(p):
+        return 0
+    if p.suffix == '.jpg':
+        im = Image.open(p)
+        if min(im.size) > CARD_SHORT:
+            f = CARD_SHORT / min(im.size); im = im.resize((round(im.width * f), round(im.height * f)), Image.LANCZOS)
+        with tempfile.NamedTemporaryFile(suffix='.jpg', delete=False) as t:
+            tmp = pathlib.Path(t.name)
+        jpeg(im, tmp, 82)
+    else:
+        tmp = p.with_suffix('.tmp.mp4')
+        sc = f"scale='if(lt(iw,ih),min({CARD_SHORT},iw),-2)':'if(lt(iw,ih),-2,min({CARD_SHORT},ih))'"
+        subprocess.run(['ffmpeg', '-v', 'error', '-y', '-i', str(p), '-an', '-c:v', 'libx264', '-preset', 'slow', '-profile:v', 'high',
+                        '-pix_fmt', 'yuv420p', '-crf', '22', '-maxrate', '3M', '-bufsize', '6M', '-vf', sc, '-movflags', '+faststart', str(tmp)], check=True)
+    if tmp.stat().st_size < p.stat().st_size * .9:
+        shutil.move(tmp, p)
+    else:
+        tmp.unlink()
+    done[key] = done[rel] = sha(p)   # also marks it done for the lane step below, which would shrink it to 640 px
+    return 1
 
 
 def jpeg(im, out, q):
@@ -85,9 +119,11 @@ def video(p):
 if __name__ == '__main__':
     before = sum(f.stat().st_size for d in ('img', 'vid') for f in (root / d).rglob('*') if f.is_file() and '/img/t/' not in str(f))
     n = lane_images()
+    cm = card_media()
+    n += sum(card(r) for r in cm)
     n += sum(resave(p, 84) for p in sorted((root / 'img/case').glob('*.jpg')))
     n += sum(resave(p, 82) for p in sorted((root / 'vid').glob('*.jpg')))
-    n += sum(video(p) for p in sorted((root / 'vid').glob('*.mp4')) if not p.name.endswith('.tmp.mp4'))
+    n += sum(video(p) for p in sorted((root / 'vid').glob('*.mp4')) if not p.name.endswith('.tmp.mp4') and str(p.relative_to(root)) not in cm)
     mf.write_text(json.dumps(dict(sorted(done.items())), indent=1) + '\n')
     after = sum(f.stat().st_size for d in ('img', 'vid') for f in (root / d).rglob('*') if f.is_file() and '/img/t/' not in str(f))
     lane = sum(f.stat().st_size for f in (root / 'img/t').glob('*.jpg'))
