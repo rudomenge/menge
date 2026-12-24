@@ -52,6 +52,10 @@ if m:
     s = s.replace(x, icons + x, 1)
 s = s.rstrip()
 while s.endswith('</body></html>'): s = s[:-len('</body></html>')].rstrip()
+# no test panels or desk objects in the page, bug fixes, English labels and alt texts, SEO head
+sys.path.insert(0, str(root / 'tools'))
+import live_clean
+s = live_clean.clean(s)
 
 # version label + visitor count, top left (live only)
 s += f'''
@@ -60,10 +64,6 @@ s += f'''
 .ver {{ position: fixed; z-index: 45; left: calc(10px + env(safe-area-inset-left, 0px)); top: calc(8px + env(safe-area-inset-top, 0px));
   font: 400 10px/1 "Inter", ui-sans-serif, system-ui, sans-serif; letter-spacing: .04em; font-variant-numeric: tabular-nums;
   color: #fff; mix-blend-mode: difference; opacity: .7; pointer-events: none; user-select: none; }}
-/* no test buttons or settings panels on the live site, whatever the page does */
-.testbtn, section.panel {{ display: none !important; }}
-/* desk objects (pen, pocket knife, eraser) not on the live site for now (Menge, 2026-11-07) */
-#sk .sk-desk {{ display: none !important; }}
 /* only on the homepage: hidden while About or Cases is open */
 body:has(#info:not([hidden])) .ver, body:has(#cases:not([hidden])) .ver {{ display: none; }}
 </style>
@@ -86,6 +86,13 @@ body:has(#info:not([hidden])) .ver, body:has(#cases:not([hidden])) .ver {{ displ
 </body></html>
 '''
 (root / 'index.html').write_text(s)
+# search engines: robots.txt and a sitemap with today's date
+import datetime
+(root / 'robots.txt').write_text(f'User-agent: *\nAllow: /\nDisallow: /api/\n\nSitemap: {live_clean.SITE}sitemap.xml\n')
+(root / 'sitemap.xml').write_text('<?xml version="1.0" encoding="UTF-8"?>\n'
+    '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
+    f'  <url><loc>{live_clean.SITE}</loc><lastmod>{datetime.date.today().isoformat()}</lastmod></url>\n'
+    '</urlset>\n')
 # lighter images and videos (skips files that were done before)
 import subprocess; subprocess.run([sys.executable, str(root / 'tools' / 'optimize_media.py')], check=True)
 print('version', v)

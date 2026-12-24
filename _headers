@@ -3,3 +3,8 @@
   Cache-Control: public, max-age=86400, stale-while-revalidate=2592000
 /vid/*
   Cache-Control: public, max-age=86400, stale-while-revalidate=2592000
+# preview addresses (menge-coy.pages.dev and per-deploy previews) stay out of search engines; menge.nl is the real one
+https://:project.pages.dev/*
+  X-Robots-Tag: noindex
+https://:version.:project.pages.dev/*
+  X-Robots-Tag: noindex
